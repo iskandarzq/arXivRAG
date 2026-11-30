@@ -7,12 +7,13 @@ import re
 import arxiv
 import chromadb
 import voyageai
+import time
 
 vo = voyageai.Client()
 db = chromadb.PersistentClient(path="./astro_db")
 col = db.get_or_create_collection("astro", metadata={"hnsw:space": "cosine"})
 
-MAX_PER_WINDOW = 5 # was 2000
+MAX_PER_WINDOW = 2000 # test at 5
 
 def base_id(result):
 
@@ -35,7 +36,8 @@ def flush(batch):
         } for r in batch],
     )
 
-client = arxiv.Client(page_size=100, delay_seconds=3, num_retries=5)
+client = arxiv.Client(page_size=100, delay_seconds=7, num_retries=5)
+
 
 def ingest_window(start, end):
 
@@ -56,17 +58,22 @@ def ingest_window(start, end):
             batch = []
     if batch:
         flush(batch)
-    
+        
     return paper_counter
 
-cursor = datetime(2026, 1, 1)
-while cursor < datetime(2026, 1, 22):
-    window_end = cursor + timedelta(days=7) - timedelta(minutes=1)
-    n_papers = ingest_window(cursor, window_end)
-    print(f"{cursor} -> {window_end}: {n_papers}")
-    if n_papers == MAX_PER_WINDOW:
-        print("Warning : More papers available than current window")
+cursor = datetime(2026, 2, 19)
 
-    cursor = cursor + timedelta(days = 7)
+while cursor < datetime.now():
+    window_end = cursor + timedelta(days=7) - timedelta(minutes=1)
+    try:
+        n_papers = ingest_window(cursor, window_end)
+        print(f"{cursor} -> {window_end}: {n_papers}")
+        if n_papers == MAX_PER_WINDOW:
+            print("Warning : More papers available than current window")
+        cursor = cursor + timedelta(days = 7)
+
+    except arxiv.HTTPError as e:
+        print(f"Oops, ingesting failed at week: {cursor}.\nError reported as {e}.\nRetrying in 60 seconds...")
+        time.sleep(60)
 
 
